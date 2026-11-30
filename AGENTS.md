@@ -72,7 +72,9 @@ larger and adds decompression to every start.
   fork supervision all live in `tinyweb.c`.
 - Parent forks `worker_processes` workers; every worker accepts on the same
   listener fds; the parent reaps and respawns. No threads, no event loop —
-  don't add one without replacing the model wholesale.
+  don't add one without replacing the model wholesale. Shutdown signals each
+  recorded worker pid; never `kill(0, ...)`, which signals this process's whole
+  *process group* and takes the calling shell or supervisor with it.
 - `resolve_path()` order is the security boundary: percent-decode → reject
   NUL/control/`..` segments → `stat` → `realpath()` → prefix check against the
   *location's* resolved root. Reordering or dropping a step reintroduces

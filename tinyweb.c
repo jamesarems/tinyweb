@@ -1517,12 +1517,21 @@ static int healthcheck(const char *conf)
 /* ------------------------------------------------------------------ */
 
 static volatile sig_atomic_t g_quit;
+static pid_t g_workers[MAX_WORKERS];
+static int g_nworkers;
 
+/*
+ * Signal workers individually. kill(0, ...) would signal this process's
+ * *process group*, which includes whatever shell or supervisor started
+ * this binary — it would take the caller down with it.
+ */
 static void parent_on_signal(int sig)
 {
     (void)sig;
     g_quit = 1;
-    kill(0, SIGTERM);
+    for (int i = 0; i < g_nworkers; i++)
+        if (g_workers[i] > 0)
+            kill(g_workers[i], SIGTERM);
     _exit(0);
 }
 
@@ -1574,6 +1583,7 @@ int main(int argc, char **argv)
             worker_loop(&cfg, fds);
             _exit(0);
         }
+        g_workers[g_nworkers++] = pid;
     }
 
     struct sigaction sa;
@@ -1594,6 +1604,15 @@ int main(int argc, char **argv)
         if (g_quit)
             break;
 
+        int slot = -1;
+        for (int i = 0; i < g_nworkers; i++) {
+            if (g_workers[i] == pid) {
+                g_workers[i] = 0;
+                slot = i;
+                break;
+            }
+        }
+
         pid = fork();
         if (pid < 0) {
             warnf("cannot respawn worker: %s", errno_str(errno));
@@ -1603,6 +1622,8 @@ int main(int argc, char **argv)
             worker_loop(&cfg, fds);
             _exit(0);
         }
+        if (slot >= 0)
+            g_workers[slot] = pid;
     }
     return 0;
 }

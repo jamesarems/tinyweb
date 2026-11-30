@@ -71,6 +71,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/missing)" = "404"
           test "$(curl -s -o /dev/null -w '%{http_code}' \
                   --path-as-is 'http://127.0.0.1:8080/%2e%2e%2fetc/passwd')" = "403"
+          kill "$pid"
+          wait "$pid" 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         with:
@@ -114,6 +116,8 @@ jobs:
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/missing)" = "404"
+          kill "$pid"
+          wait "$pid" 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         with:
