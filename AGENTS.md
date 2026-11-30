@@ -142,3 +142,8 @@ make macos VERSION=1.2.3
 ```
 
 Build outputs land in the repo root and are gitignored; never commit them.
+
+The Alpine build runs as root, so artifacts come back owned by root through the
+bind mount. The workflow `sudo chown`s them to the runner before use; without
+that, `chmod` fails with `EPERM` on Linux and only the `amd64` smoke test
+notices, because the other jobs never touch the file as an unprivileged user.
