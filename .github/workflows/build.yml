@@ -1,0 +1,165 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    # Releases are cut only from semantic tags: v1.0.0, v2.3.4, ...
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TINYWEB_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '0.0.0-dev' }}
+
+jobs:
+  linux:
+    name: linux/${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable foreign architecture
+        if: matrix.arch != 'amd64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build static binary
+        run: |
+          docker run --rm --platform "linux/${{ matrix.arch }}" \
+            -e VERSION="${TINYWEB_VERSION#v}" \
+            -v "$PWD:/src" -w /src alpine:3.20 \
+            sh -c 'apk add --no-cache gcc musl-dev make >/dev/null && make static VERSION="$VERSION"'
+          mv tinyweb "tinyweb-linux-${{ matrix.arch }}"
+
+      - name: Verify
+        run: |
+          file "tinyweb-linux-${{ matrix.arch }}"
+          file "tinyweb-linux-${{ matrix.arch }}" | grep -q 'statically linked'
+          printf 'size: %s bytes\n' "$(stat -c %s "tinyweb-linux-${{ matrix.arch }}")"
+
+      - name: Smoke test
+        if: matrix.arch == 'amd64'
+        run: |
+          chmod +x tinyweb-linux-amd64
+          cat > /tmp/tinyweb.conf <<'EOF'
+          worker_processes 1;
+          server {
+              listen 8080;
+              root   ./www;
+              index  index.html;
+          }
+          EOF
+          ./tinyweb-linux-amd64 /tmp/tinyweb.conf &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for _ in $(seq 1 40); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 0.25
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/missing)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+                  --path-as-is 'http://127.0.0.1:8080/%2e%2e%2fetc/passwd')" = "403"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyweb-linux-${{ matrix.arch }}
+          path: tinyweb-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  macos:
+    name: macos/universal
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal binary
+        run: make macos VERSION="${TINYWEB_VERSION#v}"
+
+      - name: Verify
+        run: |
+          lipo -info tinyweb-macos
+          lipo -info tinyweb-macos | grep -q 'x86_64'
+          lipo -info tinyweb-macos | grep -q 'arm64'
+          printf 'size: %s bytes\n' "$(stat -f %z tinyweb-macos)"
+
+      - name: Smoke test
+        run: |
+          cat > /tmp/tinyweb.conf <<'EOF'
+          worker_processes 1;
+          server {
+              listen 8080;
+              root   ./www;
+              index  index.html;
+          }
+          EOF
+          ./tinyweb-macos /tmp/tinyweb.conf &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for _ in $(seq 1 40); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 0.25
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/missing)" = "404"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyweb-macos-universal
+          path: tinyweb-macos
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Require v<major>.<minor>.<patch> tag
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag '$tag' is not v<major>.<minor>.<patch>"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Verify version matches tag
+        run: |
+          chmod +x dist/tinyweb-linux-amd64
+          dist/tinyweb-linux-amd64 --version | grep -qx "tinyweb ${GITHUB_REF_NAME#v}"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "$tag" --generate-notes
+          fi

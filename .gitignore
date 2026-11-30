@@ -1,0 +1,9 @@
+# Build output
+/tinyweb
+/tinyweb-macos
+/tinyweb-linux-*
+
+# Objects and editor noise
+*.o
+.DS_Store
+*.swp

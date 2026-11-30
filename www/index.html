@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinyweb</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --ink: #1b1a17;
+    --paper: #f2eee6;
+    --rule: #d8d1c3;
+    --accent: #a34a1d;
+    --muted: #6d675c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    padding: clamp(1.5rem, 6vw, 5rem);
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.65 ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3rem;
+  }
+  header { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  h1 {
+    font-size: clamp(2rem, 7vw, 3.75rem);
+    font-weight: 400;
+    letter-spacing: -0.04em;
+    margin: 0;
+  }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 0.85rem; }
+  main { max-width: 46ch; }
+  p { margin: 0 0 1.25rem; }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.35rem 1.5rem;
+    margin: 2rem 0 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
+  }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  footer {
+    color: var(--muted);
+    font-size: 0.85rem;
+    border-top: 1px solid var(--rule);
+    padding-top: 1rem;
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+</style>
+
+<header>
+  <h1>tiny<span>web</span></h1>
+  <div class="tag">static files, nothing else</div>
+</header>
+
+<main>
+  <p>This page is being served by a single static binary with nothing
+     underneath it to load: no dynamic linker, no libc, no shell, no
+     runtime to warm up.</p>
+  <p>If you can read this, the container is doing its one job.</p>
+
+  <dl>
+    <dt>image</dt><dd>34 KB, <code>FROM scratch</code></dd>
+    <dt>binary</dt><dd>30 KB, C, statically linked</dd>
+    <dt>start</dt><dd>immediate — there is nothing to boot</dd>
+  </dl>
+</main>
+
+<footer>
+  <span>tinyweb/1.0</span>
+  <span>GET &middot; HEAD &middot; ETag &middot; keep-alive</span>
+</footer>
